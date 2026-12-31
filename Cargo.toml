@@ -1,0 +1,46 @@
+[package]
+name = "omarock"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A keyboard-first rock, metal, alternative and progressive radio player for the Linux terminal"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/nicklee-coder/omarock"
+keywords = ["radio", "music", "tui", "ratatui", "mpv"]
+categories = ["command-line-utilities", "multimedia::audio"]
+
+[lib]
+name = "omarock"
+path = "src/lib.rs"
+
+[[bin]]
+name = "omarock"
+path = "src/main.rs"
+
+[[bin]]
+name = "omarockd"
+path = "src/bin/omarockd.rs"
+
+[dependencies]
+async-trait = "0.1"
+crossterm = { version = "0.28", features = ["event-stream"] }
+futures = "0.3"
+libc = "0.2"
+mpris-server = { version = "0.11", features = ["tokio"] }
+ratatui = "0.29"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "process", "net", "fs", "io-util"] }
+toml = "0.8"
+unicode-width = "0.2"
+zbus = { version = "6", features = ["tokio"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
+
+[profile.release]
+strip = true
+lto = "thin"

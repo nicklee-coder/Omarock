@@ -1,0 +1,16 @@
+pub mod actor;
+pub mod app;
+pub mod art;
+pub mod curated;
+pub mod desktop;
+pub mod directory;
+pub mod genres;
+pub mod ipc;
+pub mod model;
+pub mod mpris;
+pub mod mpv;
+pub mod paths;
+pub mod state;
+pub mod theme;
+pub mod tui;
+pub mod ui;
