@@ -13,7 +13,9 @@ set -euo pipefail
 REPO="nicklee-coder/omarock"
 BASE_URL="https://github.com/${REPO}/releases/latest/download"
 
-SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || printf '%s\n' "$PWD")
+# When piped (curl | bash) BASH_SOURCE is empty; fall back to $0 or $PWD.
+SELF=${BASH_SOURCE:-${0:-install.sh}}
+SCRIPT_DIR=$(cd -- "$(dirname -- "$SELF")" 2>/dev/null && pwd || printf '%s\n' "$PWD")
 IN_CHECKOUT=0
 if [[ -f "$SCRIPT_DIR/Cargo.toml" && -d "$SCRIPT_DIR/src" ]]; then
   IN_CHECKOUT=1
