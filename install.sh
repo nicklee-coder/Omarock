@@ -1,43 +1,77 @@
 #!/usr/bin/env bash
-# Build, install, update, or remove OmaRock for the current user.
+# Universal OmaRock installer for any Linux distribution.
+#
+# One command, no Rust toolchain, no root:
+#   curl -fsSL https://raw.githubusercontent.com/nicklee-coder/omarock/main/install.sh | bash
+#
+# By default it downloads the prebuilt static binaries from the latest GitHub
+# release. Inside a checkout, pass --build to compile from source instead; if
+# the download is impossible the script falls back to a local build
+# automatically. Closing the player stops playback and shuts the core down.
 set -euo pipefail
 
-SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+REPO="nicklee-coder/omarock"
+BASE_URL="https://github.com/${REPO}/releases/latest/download"
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || printf '%s\n' "$PWD")
+IN_CHECKOUT=0
+if [[ -f "$SCRIPT_DIR/Cargo.toml" && -d "$SCRIPT_DIR/src" ]]; then
+  IN_CHECKOUT=1
+fi
+
+DOWNLOAD_DIR=""
+trap 'if [[ -n $DOWNLOAD_DIR ]]; then rm -rf -- "$DOWNLOAD_DIR"; fi' EXIT
+
 BIN_DIR=${OMAROCK_BIN_DIR:-"$HOME/.local/bin"}
 DESKTOP_MODE=auto # auto | yes | no
-BUILD=1
+SOURCE=auto # auto (download, fall back to build) | build | local
 UNINSTALL=0
 ASSUME_YES=0
 
 usage() {
   cat <<'EOF'
-Install OmaRock into your user account.
+Install OmaRock into your user account (no root needed).
 
-Usage: ./install.sh [options]
+Usage:
+  ./install.sh [options]        from a repository checkout
+  curl -fsSL https://raw.githubusercontent.com/nicklee-coder/omarock/main/install.sh | bash
+                                one-line install from anywhere
+
+By default the prebuilt static binaries are downloaded from the latest
+GitHub release, so no Rust toolchain or compiler is needed.
 
 Options:
   --with-desktop     Also add the OmaRock icon to the app launcher
   --cli-only         Install for terminal use only (no app launcher icon)
   --bin-dir DIR      Install the binaries into DIR (default: ~/.local/bin)
-  --no-build         Use the existing release binaries in target/release
+  --build            Build from source with cargo (needs Rust 1.85+)
+  --no-build         Use existing release binaries in target/release
   --uninstall        Remove OmaRock binaries, app launcher entry and icons
   -y, --yes          Do not ask; use --with-desktop/--cli-only (default: CLI only)
   -h, --help         Show this help
 
-Works on any Linux distribution. Without --with-desktop or --cli-only, an
-interactive install asks whether you want terminal-only use or an OmaRock icon
-in the app launcher too (Omarchy, GNOME, KDE, XFCE, ...). State in
-~/.local/state/omarock is always kept by --uninstall.
+Works on any Linux distribution and any desktop (Omarchy, GNOME, KDE, XFCE,
+...). Without --with-desktop or --cli-only, an interactive install asks
+whether you want terminal-only use or an OmaRock icon in the app launcher too.
+Non-interactive installs (such as curl | bash) default to terminal-only; re-run
+with --with-desktop to add the icon. State in ~/.local/state/omarock is always
+kept by --uninstall. OmaRock needs mpv on PATH to play streams.
 EOF
 }
 
 print_package_hints() {
-  printf 'Install hints:\n'
-  printf '  Debian/Ubuntu: sudo apt install mpv build-essential\n'
-  printf '  Fedora:        sudo dnf install mpv gcc\n'
-  printf '  Arch/Omarchy:  sudo pacman -S mpv base-devel\n'
-  printf '  openSUSE:      sudo zypper install mpv gcc\n'
-  printf 'Rust 1.85+ (only needed to build): https://rustup.rs or your package manager.\n'
+  printf 'Install mpv with your distribution'\''s package manager:\n'
+  printf '  Debian/Ubuntu/Pop!_OS: sudo apt install mpv\n'
+  printf '  Fedora:                sudo dnf install mpv\n'
+  printf '  Arch/Omarchy:          sudo pacman -S mpv\n'
+  printf '  openSUSE:              sudo zypper install mpv\n'
+}
+
+print_build_hints() {
+  printf 'To build from source instead:\n'
+  printf '  git clone https://github.com/%s.git\n' "$REPO"
+  printf '  cd omarock && ./install.sh --build\n'
+  printf 'Rust 1.85+ is required to build: https://rustup.rs\n'
 }
 
 while (($# > 0)); do
@@ -62,8 +96,12 @@ while (($# > 0)); do
     BIN_DIR=${1#*=}
     shift
     ;;
-  --no-build)
-    BUILD=0
+  --build | --from-source)
+    SOURCE=build
+    shift
+    ;;
+  --no-build | --use-local-build)
+    SOURCE=local
     shift
     ;;
   --uninstall)
@@ -162,44 +200,123 @@ if ((UNINSTALL)); then
   exit 0
 fi
 
-if ((BUILD)); then
-  if ! command -v cargo >/dev/null 2>&1; then
-    printf 'install.sh: cargo is required to build OmaRock from source.\n' >&2
-    print_package_hints >&2
-    exit 1
-  fi
-  if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
-    printf 'Note: no C linker found; building Rust usually needs gcc or clang.\n' >&2
-    print_package_hints >&2
-  fi
-fi
-
 if ! command -v mpv >/dev/null 2>&1; then
   printf 'Warning: mpv was not found on PATH; OmaRock needs mpv to play streams.\n' >&2
   print_package_hints >&2
+  printf '\n'
 fi
 
-if ((BUILD)); then
-  printf 'Building OmaRock (release)...\n'
-  (cd "$SCRIPT_DIR" && cargo build --release --locked)
-fi
-
-TARGET_DIR=${CARGO_TARGET_DIR:-"$SCRIPT_DIR/target"}
-if [[ $TARGET_DIR != /* ]]; then
-  TARGET_DIR="$SCRIPT_DIR/$TARGET_DIR"
-fi
-OMAROCK_SRC="$TARGET_DIR/release/omarock"
-OMAROCKD_SRC="$TARGET_DIR/release/omarockd"
-for src in "$OMAROCK_SRC" "$OMAROCKD_SRC"; do
-  if [[ ! -x $src ]]; then
-    printf 'install.sh: missing release binary %s (build without --no-build)\n' "$src" >&2
-    exit 1
+download() {
+  local url=$1 dest=$2
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$url" -o "$dest"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$dest" "$url"
+  else
+    printf 'install.sh: need curl or wget to download the prebuilt binaries.\n' >&2
+    return 1
   fi
-done
+}
 
-mkdir -p "$BIN_DIR"
-install -m 755 "$OMAROCK_SRC" "$BIN_DIR/omarock"
-install -m 755 "$OMAROCKD_SRC" "$BIN_DIR/omarockd"
+# Install the prebuilt static binaries from the latest GitHub release.
+install_prebuilt() {
+  local arch tarball url tmpdir version
+  case "$(uname -m)" in
+  x86_64 | amd64) arch=x86_64 ;;
+  *)
+    printf 'install.sh: no prebuilt binaries for %s yet.\n' "$(uname -m)" >&2
+    return 1
+    ;;
+  esac
+  tarball="omarock-${arch}-linux.tar.gz"
+  url="${BASE_URL}/${tarball}"
+
+  DOWNLOAD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omarock-install-XXXXXX") || return 1
+  tmpdir=$DOWNLOAD_DIR
+
+  printf 'Downloading OmaRock (%s)...\n' "$tarball"
+  download "$url" "$tmpdir/$tarball" || return 1
+  tar -xzf "$tmpdir/$tarball" -C "$tmpdir" || return 1
+  for bin in omarock omarockd; do
+    if [[ ! -x "$tmpdir/$bin" ]]; then
+      printf 'install.sh: %s is missing from the downloaded archive.\n' "$bin" >&2
+      return 1
+    fi
+  done
+  # Run the downloaded binary once so a broken download or an incompatible
+  # build never replaces a working installation.
+  version=$("$tmpdir/omarock" --version 2>/dev/null) || {
+    printf 'install.sh: the downloaded binary does not run on this machine.\n' >&2
+    return 1
+  }
+  printf '%s\n' "$version"
+
+  mkdir -p "$BIN_DIR"
+  install -m 755 "$tmpdir/omarock" "$BIN_DIR/omarock"
+  install -m 755 "$tmpdir/omarockd" "$BIN_DIR/omarockd"
+  DOWNLOAD_DIR=""
+}
+
+# Build from source (inside a repository checkout).
+install_from_build() {
+  local target_dir
+  if ! command -v cargo >/dev/null 2>&1; then
+    printf 'install.sh: cargo is required to build OmaRock from source.\n' >&2
+    printf 'Install Rust 1.85+ from https://rustup.rs, then re-run ./install.sh --build\n' >&2
+    return 1
+  fi
+  if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
+    printf 'Note: no C linker found; building Rust usually needs gcc or clang.\n' >&2
+    printf '  Debian/Ubuntu/Pop!_OS: sudo apt install build-essential\n' >&2
+    printf '  Fedora:                sudo dnf install gcc\n' >&2
+    printf '  Arch/Omarchy:          sudo pacman -S base-devel\n' >&2
+    printf '  openSUSE:              sudo zypper install gcc\n' >&2
+  fi
+  printf 'Building OmaRock from source (release)...\n'
+  (cd "$SCRIPT_DIR" && cargo build --release --locked) || return 1
+  target_dir=${CARGO_TARGET_DIR:-target}
+  [[ $target_dir = /* ]] || target_dir="$SCRIPT_DIR/$target_dir"
+  for bin in omarock omarockd; do
+    if [[ ! -x "$target_dir/release/$bin" ]]; then
+      printf 'install.sh: missing build output %s\n' "$target_dir/release/$bin" >&2
+      return 1
+    fi
+  done
+  mkdir -p "$BIN_DIR"
+  install -m 755 "$target_dir/release/omarock" "$BIN_DIR/omarock"
+  install -m 755 "$target_dir/release/omarockd" "$BIN_DIR/omarockd"
+}
+
+# Reuse binaries already built in target/release (no download, no rebuild).
+install_from_local() {
+  local target_dir
+  target_dir=${CARGO_TARGET_DIR:-target}
+  [[ $target_dir = /* ]] || target_dir="$SCRIPT_DIR/$target_dir"
+  for bin in omarock omarockd; do
+    if [[ ! -x "$target_dir/release/$bin" ]]; then
+      printf 'install.sh: %s not found; build first (./install.sh --build) or drop --no-build\n' "$target_dir/release/$bin" >&2
+      return 1
+    fi
+  done
+  mkdir -p "$BIN_DIR"
+  install -m 755 "$target_dir/release/omarock" "$BIN_DIR/omarock"
+  install -m 755 "$target_dir/release/omarockd" "$BIN_DIR/omarockd"
+}
+
+if [[ $SOURCE == build ]]; then
+  install_from_build || exit 1
+elif [[ $SOURCE == local ]]; then
+  install_from_local || exit 1
+elif install_prebuilt; then
+  :
+elif [[ $SOURCE == auto ]] && ((IN_CHECKOUT)) && command -v cargo >/dev/null 2>&1; then
+  printf 'Could not use the prebuilt binaries; building from source instead.\n' >&2
+  install_from_build || exit 1
+else
+  printf '\n' >&2
+  print_build_hints >&2
+  exit 1
+fi
 
 if [[ $DESKTOP_MODE == auto ]]; then
   if ((ASSUME_YES)) || [[ ! -t 0 ]]; then
@@ -245,6 +362,7 @@ fi
 printf '\nInstalled binaries:\n'
 printf '  %s/omarock\n' "$BIN_DIR"
 printf '  %s/omarockd\n' "$BIN_DIR"
+printf '\nStart it by typing `omarock` in any terminal.\n'
 
 case ":${PATH:-}:" in
 *":$BIN_DIR:"*) ;;

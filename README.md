@@ -51,56 +51,76 @@ D-Bus API and backend are ready for a future Qt/QML or Omarchy shell client.
 
 ## Requirements
 
-OmaRock runs on Linux, on any modern distribution and desktop environment.
-Omarchy is optional: its theme is picked up automatically when present, and
-its app launcher gets extra integration.
+OmaRock runs on Linux, on any modern distribution and desktop environment
+(Pop!_OS, Ubuntu, Debian, Fedora, Arch, Omarchy, openSUSE, …). Omarchy is
+optional: its theme is picked up automatically when present, and its app
+launcher gets extra integration.
 
-- Rust 1.85+ and a C linker (`gcc` or `clang`) to build from source
-- `mpv` in `PATH`
+- `mpv` in `PATH` — the only runtime dependency outside the download
 - A running D-Bus session bus (standard on Linux desktops)
 - A terminal with 256-colour support; 80×24 is the minimum layout
+- Rust 1.85+ and a C linker, **only** when building from source
 
-Install `mpv` and the build tools with your distribution's package manager:
+Install `mpv` with your distribution's package manager:
 
 | Distributions | Example command |
 | --- | --- |
-| Debian/Ubuntu | `sudo apt install mpv build-essential` |
-| Fedora | `sudo dnf install mpv gcc` |
-| Arch/Omarchy | `sudo pacman -S mpv base-devel` |
-| openSUSE | `sudo zypper install mpv gcc` |
-
-Install Rust 1.85+ with [rustup](https://rustup.rs) or your distribution's
-`rust`/`cargo` packages if they are new enough. `./install.sh` checks for
-`cargo` and `mpv` and prints these hints when something is missing.
+| Debian/Ubuntu/Pop!_OS | `sudo apt install mpv` |
+| Fedora | `sudo dnf install mpv` |
+| Arch/Omarchy | `sudo pacman -S mpv` |
+| openSUSE | `sudo zypper install mpv` |
 
 ## Install
 
-From a checkout of this repository, run:
+One command downloads the prebuilt static binaries (x86_64) from the latest
+[release](https://github.com/nicklee-coder/omarock/releases) and installs
+`omarock` and `omarockd` into `~/.local/bin` — no root, no Rust, no compiler:
 
 ```sh
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/nicklee-coder/omarock/main/install.sh | bash
 ```
 
-The installer works on any Linux distribution, needs no root privileges, and
-installs `omarock` and `omarockd` into `~/.local/bin`. It asks how you want to
-launch OmaRock:
+The binaries are statically linked (musl), so the same download runs on every
+Linux distribution. The installer prints an `mpv` install hint if `mpv` is
+missing, and after installing you can add an app launcher entry any time with
+`omarock install-desktop`.
+
+Prefer a desktop icon right away?
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nicklee-coder/omarock/main/install.sh | bash -s -- --with-desktop
+```
+
+### Install from a checkout
+
+From a clone of this repository the same installer works too:
+
+```sh
+git clone https://github.com/nicklee-coder/omarock.git
+cd omarock
+./install.sh            # downloads the prebuilt binaries (falls back to a local build)
+./install.sh --build    # builds from source with cargo instead
+```
+
+### Installer options
+
+```sh
+--with-desktop     no prompt, also add the app launcher icon
+--cli-only --yes   no prompt, terminal only
+--bin-dir ~/bin    install binaries somewhere else
+--build            build from source (needs Rust 1.85+, gcc/clang)
+--no-build         reuse existing target/release binaries
+--uninstall        remove binaries, launcher entry and icons
+```
+
+An interactive install asks how you want to launch OmaRock:
 
 1. **Terminal only** — type `omarock` in any terminal.
 2. **Terminal + app launcher icon** — the same binaries, plus an OmaRock entry
    in your desktop app launcher (Omarchy, GNOME, KDE, XFCE, …) that opens
    `omarock` in a terminal window.
 
-Non-interactive installs default to terminal-only; pass `--with-desktop` or
-`--cli-only` to choose explicitly. Other options:
-
-```sh
-./install.sh --with-desktop     # no prompt, install the app launcher icon too
-./install.sh --cli-only --yes   # no prompt, terminal only
-./install.sh --bin-dir ~/bin    # install binaries somewhere else
-./install.sh --no-build         # reuse target/release binaries
-./install.sh --uninstall        # remove binaries, launcher entry and icons
-```
-
+Non-interactive installs (such as `curl | bash`) default to terminal-only.
 `--uninstall` keeps your listening state (`~/.local/state/omarock`). Add
 `~/.local/bin` to `PATH` if it is not already there.
 
