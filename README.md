@@ -94,16 +94,21 @@ curl -fsSL https://raw.githubusercontent.com/nicklee-coder/omarock/main/install.
 ### Pinned install with checksum verification
 
 The one-liner always installs the newest release. To verify exactly what you
-run, download a tagged release and check its SHA-256 before unpacking:
+run, download a tagged release into a private temporary directory and unpack
+it only after its SHA-256 verifies — a failed check stops the whole chain:
 
 ```sh
-curl -fsSLO https://github.com/nicklee-coder/omarock/releases/download/v0.1.1/omarock-x86_64-linux.tar.gz
-echo "8b0c3fdd90fb0c4f3337e98d0a028c291d4ad3c3f4768863ddc5a19abbf47f9c  omarock-x86_64-linux.tar.gz" | sha256sum -c
-tar -xzf omarock-x86_64-linux.tar.gz
-mkdir -p ~/.local/bin
-install -m 755 omarock omarockd ~/.local/bin/
-rm -f omarock omarockd omarock-x86_64-linux.tar.gz
+dir=$(mktemp -d)
+curl -fsSL -o "$dir/omarock-x86_64-linux.tar.gz" https://github.com/nicklee-coder/omarock/releases/download/v0.1.1/omarock-x86_64-linux.tar.gz \
+  && echo "8b0c3fdd90fb0c4f3337e98d0a028c291d4ad3c3f4768863ddc5a19abbf47f9c  $dir/omarock-x86_64-linux.tar.gz" | sha256sum -c \
+  && tar -xzf "$dir/omarock-x86_64-linux.tar.gz" -C "$dir" \
+  && install -m 755 -D "$dir/omarock" "$HOME/.local/bin/omarock" \
+  && install -m 755 -D "$dir/omarockd" "$HOME/.local/bin/omarockd" \
+  && rm -rf "$dir"
 ```
+
+If the chain stops at the checksum, the downloaded file does not match the
+release; remove it with `rm -rf "$dir"` and do not run it.
 
 ### Install from a checkout
 
