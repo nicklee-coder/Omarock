@@ -91,6 +91,20 @@ Prefer a desktop icon right away?
 curl -fsSL https://raw.githubusercontent.com/nicklee-coder/omarock/main/install.sh | bash -s -- --with-desktop
 ```
 
+### Pinned install with checksum verification
+
+The one-liner always installs the newest release. To verify exactly what you
+run, download a tagged release and check its SHA-256 before unpacking:
+
+```sh
+curl -fsSLO https://github.com/nicklee-coder/omarock/releases/download/v0.1.1/omarock-x86_64-linux.tar.gz
+echo "8b0c3fdd90fb0c4f3337e98d0a028c291d4ad3c3f4768863ddc5a19abbf47f9c  omarock-x86_64-linux.tar.gz" | sha256sum -c
+tar -xzf omarock-x86_64-linux.tar.gz
+mkdir -p ~/.local/bin
+install -m 755 omarock omarockd ~/.local/bin/
+rm -f omarock omarockd omarock-x86_64-linux.tar.gz
+```
+
 ### Install from a checkout
 
 From a clone of this repository the same installer works too:
